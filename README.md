@@ -27,6 +27,8 @@ flask-gitops/
 - `flask-website` contains the application source code and build files.
 - `flask-gitops` contains the Kubernetes manifests and Argo CD configuration.
 
+GitOps repository: https://github.com/Soumyadeepjana1/gitops-for-deployhub.git
+
 ## Application
 
 The web application is a single-file Flask service.
