@@ -10,11 +10,8 @@ pipeline {
         DOCKER_USER = 'soumyadeep7872'
         IMAGE_NAME  = 'flask-website'
 
-        GITOPS_REPO   = 'Soumyadeepjana1/flask-gitops'
+        GITOPS_REPO   = 'Soumyadeepjana1/gitops-for-deployhub'
         GITOPS_BRANCH = 'main'
-
-        GITHUB_CREDENTIALS = 'github-gitops-credentials'
-        DOCKER_CREDENTIALS = 'dockerhub-credentials'
     }
 
     stages {
@@ -46,8 +43,7 @@ pipeline {
         stage('Build Docker Image') {
             steps {
                 sh '''
-                    docker build \
-                    -t "$DOCKER_USER/$IMAGE_NAME:$IMAGE_TAG" .
+                    docker build -t "$DOCKER_USER/$IMAGE_NAME:$IMAGE_TAG" .
                 '''
             }
         }
@@ -67,7 +63,6 @@ pipeline {
                             -u "$DH_USER" --password-stdin
 
                         docker push "$DOCKER_USER/$IMAGE_NAME:$IMAGE_TAG"
-
                         docker logout
                     '''
                 }
@@ -132,11 +127,9 @@ EOF
         success {
             echo 'SUCCESS: Docker image pushed and GitOps repository updated!'
         }
-
         failure {
             echo 'FAILURE: Check the Jenkins Console Output.'
         }
-
         always {
             echo 'Pipeline execution completed.'
         }
