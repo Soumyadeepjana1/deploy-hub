@@ -41,9 +41,7 @@ pipeline {
             steps {
                 sh '''
                     set -e
-
                     python3 -m py_compile app.py
-
                     rm -rf __pycache__
 
                     echo "Python validation successful."
@@ -96,7 +94,7 @@ pipeline {
             steps {
                 withCredentials([
                     usernamePassword(
-                        credentialsId: 'github-gitops-credentials',
+                        credentialsId: 'gitops-credentials',
                         usernameVariable: 'GIT_USERNAME',
                         passwordVariable: 'GIT_PASSWORD'
                     )
@@ -105,11 +103,10 @@ pipeline {
                         set -eu
                         set +x
 
-                        # Clean previous GitOps workspace
+                        # Clean old workspace
                         rm -rf gitops-repo
 
                         ASKPASS_FILE="$(mktemp)"
-
                         trap 'rm -f "$ASKPASS_FILE"' EXIT
 
                         cat > "$ASKPASS_FILE" <<'EOF'
@@ -133,7 +130,7 @@ EOF
 
                         cd gitops-repo
 
-                        # Update Kubernetes deployment image
+                        # Update Docker image
                         sed -i -E \
                           "s|(^[[:space:]]*image:[[:space:]]*).*$|\\1${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG}|" \
                           "$GITOPS_PATH"
@@ -156,7 +153,7 @@ EOF
                             git push origin "$GITOPS_BRANCH"
                         fi
 
-                        echo "GitOps repository update completed."
+                        echo "GitOps update completed."
                     '''
                 }
             }
@@ -166,16 +163,15 @@ EOF
     post {
         success {
             echo '''
-            ==================================
+            =================================
             PIPELINE SUCCESS
-            ==================================
-            Application checkout completed.
+            =================================
             Python validation passed.
-            Docker image built.
-            Docker image pushed.
+            Docker image built successfully.
+            Docker image pushed successfully.
             GitOps repository updated.
-            Argo CD can now sync the changes.
-            ==================================
+            Argo CD can sync the changes.
+            =================================
             '''
         }
 
