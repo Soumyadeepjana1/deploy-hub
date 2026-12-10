@@ -8,11 +8,12 @@ pipeline {
     }
 
     environment {
-        DOCKER_USER   = 'soumyadeep7872'
-        IMAGE_NAME    = 'flask-website'
+        DOCKER_USER  = 'soumyadeep7872'
+        IMAGE_NAME   = 'flask-website'
 
         GITOPS_REPO   = 'Soumyadeepjana1/gitops-for-deployhub'
         GITOPS_BRANCH = 'master'
+        GITOPS_PATH   = 'base/deployment.yaml'
     }
 
     stages {
@@ -39,6 +40,7 @@ pipeline {
         stage('Python Validation') {
             steps {
                 sh '''
+                    set -e
                     python3 -m py_compile app.py
                     rm -rf __pycache__
                 '''
@@ -48,6 +50,8 @@ pipeline {
         stage('Build Docker Image') {
             steps {
                 sh '''
+                    set -e
+
                     docker build \
                       -t ${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG} .
                 '''
@@ -64,9 +68,12 @@ pipeline {
                     )
                 ]) {
                     sh '''
+                        set -e
                         set +x
+
                         echo "$DH_TOKEN" | docker login \
-                          -u "$DH_USER" --password-stdin
+                          -u "$DH_USER" \
+                          --password-stdin
 
                         docker push \
                           ${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG}
@@ -115,15 +122,15 @@ EOF
 
                         sed -i -E \
                           "s|(^[[:space:]]*image:[[:space:]]*).*$|\\1${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG}|" \
-                          base/deployment.yaml
+                          "$GITOPS_PATH"
 
-                        echo "Updated deployment image:"
-                        grep 'image:' base/deployment.yaml
+                        echo "Updated Docker Image:"
+                        grep 'image:' "$GITOPS_PATH"
 
                         git config user.name "Jenkins CI"
                         git config user.email "jenkins@example.com"
 
-                        git add base/deployment.yaml
+                        git add "$GITOPS_PATH"
 
                         if git diff --cached --quiet; then
                             echo "No GitOps changes to commit."
@@ -139,15 +146,22 @@ EOF
 
     post {
         success {
-            echo 'SUCCESS: Docker image pushed and GitOps repository updated.'
+            echo '''
+            SUCCESS:
+            1. Application checkout completed.
+            2. Python validation passed.
+            3. Docker image built and pushed.
+            4. GitOps repository updated.
+            5. Argo CD can now sync the new version.
+            '''
         }
 
         failure {
-            echo 'FAILURE: Check the Jenkins Console Output.'
+            echo 'PIPELINE FAILED: Check the Console Output.'
         }
 
         always {
-            echo 'Pipeline execution completed.'
+            echo 'Jenkins pipeline execution completed.'
         }
     }
 }
