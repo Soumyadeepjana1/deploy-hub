@@ -7,7 +7,7 @@ pipeline {
     }
 
     environment {
-        DOCKER_USER = 'YOUR_DOCKERHUB_USERNAME'
+        DOCKER_USER = 'soumyadeep7872'
         IMAGE_NAME  = 'flask-website'
 
         GITOPS_REPO   = 'Soumyadeepjana1/flask-gitops'
