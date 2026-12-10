@@ -113,6 +113,8 @@ EOF
                         export GIT_ASKPASS="$ASKPASS_FILE"
                         export GIT_TERMINAL_PROMPT=0
 
+                        rm -rf gitops-repo
+
                         git clone \
                           --branch "$GITOPS_BRANCH" \
                           "https://github.com/$GITOPS_REPO.git" \
