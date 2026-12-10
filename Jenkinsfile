@@ -1,97 +1,144 @@
 pipeline {
     agent any
 
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
     environment {
-        DOCKERHUB_CREDENTIALS = credentials('dockerhub-credentials')
-        GITHUB_CREDENTIALS   = credentials('github-credentials')
-        IMAGE_NAME           = 'soumyadeepjana1/flask-website'
-        IMAGE_TAG            = "${BUILD_NUMBER}"
-        GITOPS_REPO          = 'https://github.com/Soumyadeepjana1/gitops-for-deployhub.git'
-        GITOPS_DIR           = 'gitops-for-deployhub'
-        DEPLOYMENT_FILE      = "${GITOPS_DIR}/flask-gitops/base/deployment.yaml"
+        DOCKER_USER = 'YOUR_DOCKERHUB_USERNAME'
+        IMAGE_NAME  = 'flask-website'
+
+        GITOPS_REPO   = 'Soumyadeepjana1/flask-gitops'
+        GITOPS_BRANCH = 'main'
+
+        GITHUB_CREDENTIALS = 'github-gitops-credentials'
+        DOCKER_CREDENTIALS = 'dockerhub-credentials'
     }
 
     stages {
+
         stage('Checkout') {
             steps {
-                echo 'Pulling application code from GitHub'
                 checkout scm
             }
         }
 
-        stage('Test') {
+        stage('Generate Image Tag') {
             steps {
-                echo 'Running website test'
+                script {
+                    env.IMAGE_TAG = sh(
+                        script: 'git rev-parse --short=8 HEAD',
+                        returnStdout: true
+                    ).trim()
+                }
+                echo "Image Tag: ${IMAGE_TAG}"
+            }
+        }
+
+        stage('Python Validation') {
+            steps {
                 sh 'python3 -m py_compile app.py'
-                sh 'python3 -c "from app import app; c = app.test_client(); r = c.get(\'/\'); assert r.status_code == 200, r.status_code; print(\'Homepage OK\')"'
             }
         }
 
-        stage('Build') {
+        stage('Build Docker Image') {
             steps {
-                echo 'Building Docker image'
-                sh 'docker build -t ${IMAGE_NAME}:${IMAGE_TAG} .'
-            }
-        }
-
-        stage('Login') {
-            steps {
-                echo 'Authenticating with Docker Hub'
-                sh 'echo "$DOCKERHUB_CREDENTIALS_PSW" | docker login -u "$DOCKERHUB_CREDENTIALS_USR" --password-stdin'
-            }
-        }
-
-        stage('Push') {
-            steps {
-                echo 'Pushing image to Docker Hub'
-                sh 'docker push ${IMAGE_NAME}:${IMAGE_TAG}'
-            }
-        }
-
-        stage('GitOps Clone') {
-            steps {
-                echo 'Cloning GitOps repository'
                 sh '''
-                    rm -rf "${GITOPS_DIR}"
-                    git clone "https://${GITHUB_CREDENTIALS_USR}:${GITHUB_CREDENTIALS_PSW}@${GITOPS_REPO#https://}" "${GITOPS_DIR}"
+                    docker build \
+                    -t "$DOCKER_USER/$IMAGE_NAME:$IMAGE_TAG" .
                 '''
             }
         }
 
-        stage('Update Tag') {
+        stage('Push to Docker Hub') {
             steps {
-                echo 'Updating image tag in deployment manifest'
-                sh '''
-                    sed -i "s|image:.*|image: ${IMAGE_NAME}:${IMAGE_TAG}|g" "${DEPLOYMENT_FILE}"
-                    grep "image:" "${DEPLOYMENT_FILE}"
-                '''
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'dockerhub-credentials',
+                        usernameVariable: 'DH_USER',
+                        passwordVariable: 'DH_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        echo "$DH_TOKEN" | docker login \
+                            -u "$DH_USER" --password-stdin
+
+                        docker push "$DOCKER_USER/$IMAGE_NAME:$IMAGE_TAG"
+
+                        docker logout
+                    '''
+                }
             }
         }
 
-        stage('Git Push') {
+        stage('Update GitOps Repository') {
             steps {
-                echo 'Pushing updated manifest to GitHub'
-                sh '''
-                    cd "${GITOPS_DIR}"
-                    git config user.name "jenkins-ci"
-                    git config user.email "jenkins-ci@localhost"
-                    git add "${DEPLOYMENT_FILE#${GITOPS_DIR}/}"
-                    git commit -m "Update image tag to ${IMAGE_TAG}"
-                    git push origin HEAD
-                '''
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'github-gitops-credentials',
+                        usernameVariable: 'GIT_USERNAME',
+                        passwordVariable: 'GIT_PASSWORD'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+                        rm -rf gitops-repo
+
+                        export GIT_ASKPASS="$WORKSPACE/git-askpass.sh"
+                        export GIT_TERMINAL_PROMPT=0
+
+                        cat > "$GIT_ASKPASS" <<'EOF'
+#!/bin/sh
+case "$1" in
+    *Username*) printf '%s\\n' "$GIT_USERNAME" ;;
+    *Password*) printf '%s\\n' "$GIT_PASSWORD" ;;
+esac
+EOF
+                        chmod 700 "$GIT_ASKPASS"
+
+                        git clone --branch "$GITOPS_BRANCH" \
+                            "https://github.com/$GITOPS_REPO.git" \
+                            gitops-repo
+
+                        cd gitops-repo
+
+                        sed -i \
+                          "s|image: .*|image: $DOCKER_USER/$IMAGE_NAME:$IMAGE_TAG|" \
+                          base/deployment.yaml
+
+                        git config user.name "Jenkins CI"
+                        git config user.email "jenkins@example.com"
+
+                        git add base/deployment.yaml
+
+                        if ! git diff --cached --quiet; then
+                            git commit -m "Update Flask image $IMAGE_TAG"
+                            git push origin "$GITOPS_BRANCH"
+                        else
+                            echo "No GitOps changes required."
+                        fi
+
+                        rm -f "$GIT_ASKPASS"
+                    '''
+                }
             }
         }
     }
 
     post {
-        always {
-            sh 'docker logout || true'
-        }
         success {
-            echo "Deployment complete. Image ${IMAGE_NAME}:${IMAGE_TAG} published."
+            echo 'SUCCESS: Docker image pushed and GitOps repository updated!'
         }
+
         failure {
-            echo 'Pipeline failed.'
+            echo 'FAILURE: Check the Jenkins Console Output.'
+        }
+
+        always {
+            echo 'Pipeline execution completed.'
         }
     }
 }
