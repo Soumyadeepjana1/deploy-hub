@@ -8,8 +8,8 @@ pipeline {
     }
 
     environment {
-        DOCKER_USER  = 'soumyadeep7872'
-        IMAGE_NAME   = 'flask-website'
+        DOCKER_USER   = 'soumyadeep7872'
+        IMAGE_NAME    = 'flask-website'
 
         GITOPS_REPO   = 'Soumyadeepjana1/gitops-for-deployhub'
         GITOPS_BRANCH = 'master'
@@ -33,7 +33,7 @@ pipeline {
                     ).trim()
                 }
 
-                echo "Image Tag: ${IMAGE_TAG}"
+                echo "Docker Image Tag: ${IMAGE_TAG}"
             }
         }
 
@@ -41,8 +41,12 @@ pipeline {
             steps {
                 sh '''
                     set -e
+
                     python3 -m py_compile app.py
+
                     rm -rf __pycache__
+
+                    echo "Python validation successful."
                 '''
             }
         }
@@ -54,6 +58,8 @@ pipeline {
 
                     docker build \
                       -t ${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG} .
+
+                    echo "Docker image build successful."
                 '''
             }
         }
@@ -68,7 +74,7 @@ pipeline {
                     )
                 ]) {
                     sh '''
-                        set -e
+                        set -eu
                         set +x
 
                         echo "$DH_TOKEN" | docker login \
@@ -79,6 +85,8 @@ pipeline {
                           ${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG}
 
                         docker logout
+
+                        echo "Docker image pushed successfully."
                     '''
                 }
             }
@@ -97,7 +105,11 @@ pipeline {
                         set -eu
                         set +x
 
+                        # Clean previous GitOps workspace
+                        rm -rf gitops-repo
+
                         ASKPASS_FILE="$(mktemp)"
+
                         trap 'rm -f "$ASKPASS_FILE"' EXIT
 
                         cat > "$ASKPASS_FILE" <<'EOF'
@@ -113,8 +125,7 @@ EOF
                         export GIT_ASKPASS="$ASKPASS_FILE"
                         export GIT_TERMINAL_PROMPT=0
 
-                        rm -rf gitops-repo
-
+                        # Clone GitOps repository
                         git clone \
                           --branch "$GITOPS_BRANCH" \
                           "https://github.com/$GITOPS_REPO.git" \
@@ -122,24 +133,30 @@ EOF
 
                         cd gitops-repo
 
+                        # Update Kubernetes deployment image
                         sed -i -E \
                           "s|(^[[:space:]]*image:[[:space:]]*).*$|\\1${DOCKER_USER}/${IMAGE_NAME}:${IMAGE_TAG}|" \
                           "$GITOPS_PATH"
 
-                        echo "Updated Docker Image:"
+                        echo "Updated Docker image:"
                         grep 'image:' "$GITOPS_PATH"
 
+                        # Git configuration
                         git config user.name "Jenkins CI"
                         git config user.email "jenkins@example.com"
 
+                        # Commit and push
                         git add "$GITOPS_PATH"
 
                         if git diff --cached --quiet; then
                             echo "No GitOps changes to commit."
                         else
                             git commit -m "Update Flask image to ${IMAGE_TAG}"
+
                             git push origin "$GITOPS_BRANCH"
                         fi
+
+                        echo "GitOps repository update completed."
                     '''
                 }
             }
@@ -149,17 +166,21 @@ EOF
     post {
         success {
             echo '''
-            SUCCESS:
-            1. Application checkout completed.
-            2. Python validation passed.
-            3. Docker image built and pushed.
-            4. GitOps repository updated.
-            5. Argo CD can now sync the new version.
+            ==================================
+            PIPELINE SUCCESS
+            ==================================
+            Application checkout completed.
+            Python validation passed.
+            Docker image built.
+            Docker image pushed.
+            GitOps repository updated.
+            Argo CD can now sync the changes.
+            ==================================
             '''
         }
 
         failure {
-            echo 'PIPELINE FAILED: Check the Console Output.'
+            echo 'PIPELINE FAILED: Check Console Output.'
         }
 
         always {
